@@ -1,13 +1,15 @@
-/* 3P Manager PWA service worker
- * Network-first for app navigation; API/data requests are deliberately not cached.
- */
-const CACHE_NAME = "3p-manager-shell-v1";
-const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
+/* 3P Manager PWA service worker - GitHub Pages project-site safe */
+const CACHE_NAME = "3p-manager-shell-v3";
+const BASE_URL = new URL("./", self.registration.scope);
+const INDEX_URL = new URL("index.html", BASE_URL).href;
+const APP_ROOT_URL = BASE_URL.href;
+const MANIFEST_URL = new URL("manifest.webmanifest", BASE_URL).href;
+const ICON_URL = new URL("icon.svg", BASE_URL).href;
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(APP_SHELL);
+    await cache.addAll([APP_ROOT_URL, INDEX_URL, MANIFEST_URL, ICON_URL]);
     await self.skipWaiting();
   })());
 });
@@ -15,7 +17,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => key.startsWith("3p-manager-shell-") && key !== CACHE_NAME).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -24,20 +26,17 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-
-  // Only handle page navigations. Leave API, authentication, database and other
-  // application requests untouched to avoid serving stale business data.
-  if (request.mode === "navigate") {
+  if (request.mode === "navigate" && url.href.startsWith(BASE_URL.href)) {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
         if (response && response.ok) {
           const cache = await caches.open(CACHE_NAME);
-          cache.put("/index.html", response.clone());
+          await cache.put(INDEX_URL, response.clone());
         }
         return response;
       } catch (error) {
-        return (await caches.match("/index.html")) || (await caches.match("/")) ||
+        return (await caches.match(INDEX_URL)) || (await caches.match(APP_ROOT_URL)) ||
           new Response("Không thể kết nối. Vui lòng kiểm tra Internet và thử lại.", {
             status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
           });
@@ -53,6 +52,6 @@ self.addEventListener("notificationclick", (event) => {
     for (const client of windows) {
       if ("focus" in client) return client.focus();
     }
-    if (self.clients.openWindow) return self.clients.openWindow("/");
+    if (self.clients.openWindow) return self.clients.openWindow(APP_ROOT_URL);
   })());
 });
